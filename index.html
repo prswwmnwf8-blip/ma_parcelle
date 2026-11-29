@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#4f7a28">
+<title>Ma Parcelle</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Mise en page : un instrument de terrain. Carte en haut, lecture du guidage dessous, une colonne sur téléphone, deux sur grand écran. */
+:root {
+  --bg: #eef1ec; --panel: #ffffff; --ink: #1d2a22; --muted: #5d6b62; --line: #cfd8d0;
+  --parcel: #c9dca5; --parcel-edge: #8a6a2f; --mine: #4f7a28; --mine-fill: #8fbf4f;
+  --mark: #e8590c; --mark-soft: rgba(232,89,12,.16); --ok: #2f7d32; --warn: #b26a00; --bad: #b3261e;
+  --map-bg: #f6f8f3;
+  --f-disp: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --f-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121815; --panel: #1b231e; --ink: #e3ebe4; --muted: #9aab9f; --line: #2f3b33;
+  --parcel: #2f3d25; --parcel-edge: #b89558; --mine: #a6d46b; --mine-fill: #4d6e2a;
+  --mark: #ff7a33; --mark-soft: rgba(255,122,51,.2); --ok: #6cc070; --warn: #e6a23c; --bad: #ef6b62;
+  --map-bg: #161d18; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #121815; --panel: #1b231e; --ink: #e3ebe4; --muted: #9aab9f; --line: #2f3b33;
+  --parcel: #2f3d25; --parcel-edge: #b89558; --mine: #a6d46b; --mine-fill: #4d6e2a;
+  --mark: #ff7a33; --mark-soft: rgba(255,122,51,.2); --ok: #6cc070; --warn: #e6a23c; --bad: #ef6b62;
+  --map-bg: #161d18; color-scheme: dark; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 12px 32px; }
+* { box-sizing: border-box; }
+h1, h2 { font-family: var(--f-disp); font-weight: 700; letter-spacing: .01em; text-wrap: balance; margin: 0; }
+h1 { font-size: 1.9rem; line-height: 1.05; }
+h2 { font-size: 1.15rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 14px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
+.sub { color: var(--muted); font-size: .92rem; }
+.mono { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.cols { display: grid; gap: 14px; grid-template-columns: 1fr; }
+@media (min-width: 900px) { .cols { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; } }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 10px; min-width: 0; }
+.mapbox { padding: 0; overflow: hidden; position: relative; }
+#map { display: block; width: 100%; height: min(62vh, 560px); min-height: 340px; background: var(--map-bg); touch-action: none; cursor: crosshair; }
+.mapctl { position: absolute; right: 10px; top: 10px; display: grid; gap: 6px; }
+.mapctl button { width: 40px; height: 40px; font-size: 1.2rem; padding: 0; }
+.maphint { position: absolute; left: 10px; bottom: 10px; right: 10px; font-size: .8rem; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; pointer-events: none; }
+button, select, input { font: inherit; color: var(--ink); }
+button { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; cursor: pointer; font-weight: 500; }
+button:hover { border-color: var(--muted); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+button.primary { background: var(--mark); border-color: var(--mark); color: #fff; }
+button[aria-pressed="true"] { border-color: var(--mark); box-shadow: inset 0 0 0 1px var(--mark); }
+select, input { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.row > input { flex: 1 1 140px; }
+/* Verdict : l'état se lit d'un coup d'œil (couleur + mot), le détail dessous. */
+.verdict { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; }
+.pill { font-family: var(--f-disp); font-weight: 700; font-size: 1.35rem; text-transform: uppercase; letter-spacing: .04em;
+  padding: 4px 12px; border-radius: 6px; border: 2px solid currentColor; white-space: nowrap; }
+.pill.in { color: var(--ok); } .pill.out { color: var(--bad); } .pill.unsure { color: var(--warn); } .pill.none { color: var(--muted); }
+.big { font-family: var(--f-disp); font-size: 2.6rem; font-weight: 700; line-height: 1; }
+.guides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.guide { border-top: 1px solid var(--line); padding-top: 8px; display: grid; gap: 2px; }
+.guide .k { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.arrow { display: inline-block; width: 1.6rem; height: 1.6rem; vertical-align: -0.3rem; color: var(--mark); }
+.note { font-size: .85rem; color: var(--muted); }
+.warnbox { border-left: 3px solid var(--warn); padding: 6px 10px; font-size: .88rem; background: var(--mark-soft); border-radius: 0 6px 6px 0; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .85rem; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-weight: 600; color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; }
+td.num { text-align: right; font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+tr.sel td { background: var(--mark-soft); }
+label { font-size: .85rem; color: var(--muted); }
+input[type=range] { width: 100%; padding: 0; accent-color: var(--mark); background: transparent; border: 0; }
+details summary { cursor: pointer; font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) { .pulse { animation: pulse 2s ease-out infinite; } }
+@keyframes pulse { 0% { opacity: .9 } 70% { opacity: .25 } 100% { opacity: .9 } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1 id="titre">Chargement de la parcelle…</h1>
+      <div class="sub" id="soustitre">&nbsp;</div>
+    </div>
+    <div class="sub" id="horsligne">Prototype</div>
+  </header>
+
+  <div class="cols">
+    <div class="box mapbox">
+      <svg id="map" aria-label="Plan de la parcelle et des parcelles voisines"></svg>
+      <div class="mapctl">
+        <button id="zin" aria-label="Zoomer">+</button>
+        <button id="zout" aria-label="Dézoomer">−</button>
+        <button id="zfit" aria-label="Recentrer sur la parcelle">⌖</button>
+      </div>
+      <div class="maphint" id="maphint">Touchez la carte pour simuler votre position. Glissez pour déplacer.</div>
+    </div>
+
+    <div style="display:grid;gap:14px;min-width:0">
+      <section class="box" aria-live="polite">
+        <div class="verdict">
+          <span class="pill none" id="pill">Pas de position</span>
+          <div id="verdictTxt" class="note">Activez le GPS ou touchez la carte pour placer une position d'essai.</div>
+        </div>
+        <div class="guides">
+          <div class="guide"><span class="k">Limite la plus proche</span>
+            <span><span class="big" id="dEdge">–</span></span>
+            <span id="bEdge" class="note">–</span></div>
+          <div class="guide"><span class="k">Angle le plus proche</span>
+            <span><span class="big" id="dCorner">–</span></span>
+            <span id="bCorner" class="note">–</span></div>
+        </div>
+        <div class="guide"><span class="k">Fiabilité</span><span id="fiab" class="note">–</span></div>
+      </section>
+
+      <section class="box">
+        <h2>Position</h2>
+        <div class="row">
+          <button class="primary" id="gpsBtn">Utiliser le GPS du téléphone</button>
+          <button id="simBtn" aria-pressed="true">Simuler en touchant la carte</button>
+        </div>
+        <div id="gpsMsg" class="note"></div>
+        <div>
+          <label for="acc">Précision supposée en simulation : <span id="accVal" class="mono">10 m</span></label>
+          <input type="range" id="acc" min="1" max="30" value="10">
+        </div>
+        <details>
+          <summary>Saisir des coordonnées</summary>
+          <div style="display:grid;gap:8px;margin-top:8px">
+            <select id="sysIn" aria-label="Système de coordonnées">
+              <option value="wgs84">WGS84 – latitude, longitude (EPSG:4326)</option>
+              <option value="l93">Lambert-93 – X, Y (EPSG:2154)</option>
+              <option value="cc46">RGF93 CC46 – X, Y (EPSG:3946)</option>
+              <option value="utm30">UTM zone 30N – E, N (EPSG:25830)</option>
+            </select>
+            <div class="row">
+              <input id="c1" aria-label="Première coordonnée" placeholder="45.879017">
+              <input id="c2" aria-label="Seconde coordonnée" placeholder="0.643753 O">
+              <button id="goCoord">Placer</button>
+            </div>
+            <div class="note">Une longitude ouest s'écrit avec un signe moins ou la lettre O / W. Ici, sans le signe, on tomberait à une centaine de kilomètres à l'est.</div>
+            <div id="coordMsg" class="note"></div>
+          </div>
+        </details>
+      </section>
+    </div>
+  </div>
+
+  <div class="cols">
+    <section class="box">
+      <h2>Recalage sur un repère</h2>
+      <div class="note">Le GPS se trompe souvent de 5 à 15 m sous les arbres, et le plan cadastral peut être décalé lui aussi. Placez-vous sur un angle que vous reconnaissez sans doute possible (borne, angle de chemin, coin de clôture), choisissez-le, puis appuyez sur « Je suis ici ». Le décalage mesuré est ensuite retiré de toutes les positions.</div>
+      <div class="row">
+        <select id="cornerSel" aria-label="Angle de la parcelle"></select>
+        <button id="recal">Je suis ici</button>
+        <button id="unrecal">Annuler le recalage</button>
+      </div>
+      <div id="recalMsg" class="note">Aucun recalage.</div>
+    </section>
+
+    <section class="box">
+      <h2>Angles de la parcelle</h2>
+      <div class="row">
+        <label for="sysOut">Afficher en</label>
+        <select id="sysOut">
+          <option value="wgs84">WGS84 (EPSG:4326)</option>
+          <option value="l93">Lambert-93 (EPSG:2154)</option>
+          <option value="cc46" selected>RGF93 CC46 (EPSG:3946)</option>
+          <option value="utm30">UTM 30N (EPSG:25830)</option>
+        </select>
+        <button id="copyBtn">Copier</button>
+      </div>
+      <div class="tablewrap"><table id="corners"></table></div>
+      <div id="posCoords" class="note mono"></div>
+    </section>
+  </div>
+
+  <section class="box">
+    <h2>Ce que cet outil ne fait pas</h2>
+    <div class="warnbox">Le cadastre n'est pas un bornage : seule une limite fixée par un géomètre-expert fait foi. Cette application donne une indication pour s'orienter, à vérifier sur place. Ne coupez rien à proximité d'une limite sans accord du voisin ou bornage.</div>
+    <div class="note" id="source">&nbsp;</div>
+  </section>
+</div>
+
+<script>
+// Conversions RGF93 (GRS80) <-> Lambert-93, CC46, UTM 30N. Aucune dépendance, fonctionne hors ligne.
+// RGF93 et WGS84 sont confondus à moins d'un mètre près, ce qui suffit pour un GPS de téléphone.
+const PROJ = (() => {
+  const a = 6378137, f = 1 / 298.257222101, e2 = f * (2 - f), e = Math.sqrt(e2);
+  const R = Math.PI / 180;
+  const isoLat = (p) => Math.log(Math.tan(Math.PI / 4 + p / 2) * Math.pow((1 - e * Math.sin(p)) / (1 + e * Math.sin(p)), e / 2));
+  const latFromIso = (L) => {
+    let p = 2 * Math.atan(Math.exp(L)) - Math.PI / 2;
+    for (let i = 0; i < 20; i++) p = 2 * Math.atan(Math.pow((1 + e * Math.sin(p)) / (1 - e * Math.sin(p)), e / 2) * Math.exp(L)) - Math.PI / 2;
+    return p;
+  };
+  function lcc(lat0, lat1, lat2, lon0, x0, y0) {
+    const p1 = lat1 * R, p2 = lat2 * R, p0 = lat0 * R;
+    const m = (p) => Math.cos(p) / Math.sqrt(1 - e2 * Math.sin(p) ** 2);
+    const n = Math.log(m(p1) / m(p2)) / (isoLat(p2) - isoLat(p1));
+    const F = m(p1) / (n * Math.exp(-n * isoLat(p1)));
+    const r0 = a * F * Math.exp(-n * isoLat(p0));
+    return {
+      fwd(lon, lat) {
+        const r = a * F * Math.exp(-n * isoLat(lat * R)), t = n * (lon - lon0) * R;
+        return [x0 + r * Math.sin(t), y0 + r0 - r * Math.cos(t)];
+      },
+      inv(x, y) {
+        const dx = x - x0, dy = r0 - (y - y0);
+        const r = Math.sign(n) * Math.hypot(dx, dy), t = Math.atan2(dx, dy);
+        const L = -Math.log(r / (a * F)) / n;
+        return [lon0 + t / n / R, latFromIso(L) / R];
+      },
+    };
+  }
+  function tm(lon0, k0, x0, y0) {
+    const ep2 = e2 / (1 - e2);
+    const M = (p) => a * ((1 - e2 / 4 - 3 * e2 ** 2 / 64 - 5 * e2 ** 3 / 256) * p - (3 * e2 / 8 + 3 * e2 ** 2 / 32 + 45 * e2 ** 3 / 1024) * Math.sin(2 * p)
+      + (15 * e2 ** 2 / 256 + 45 * e2 ** 3 / 1024) * Math.sin(4 * p) - (35 * e2 ** 3 / 3072) * Math.sin(6 * p));
+    return {
+      fwd(lon, lat) {
+        const p = lat * R, l = (lon - lon0) * R;
+        const N = a / Math.sqrt(1 - e2 * Math.sin(p) ** 2), T = Math.tan(p) ** 2, C = ep2 * Math.cos(p) ** 2, A = l * Math.cos(p);
+        const x = k0 * N * (A + (1 - T + C) * A ** 3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * ep2) * A ** 5 / 120);
+        const y = k0 * (M(p) + N * Math.tan(p) * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * A ** 4 / 24 + (61 - 58 * T + T * T + 600 * C - 330 * ep2) * A ** 6 / 720));
+        return [x0 + x, y0 + y];
+      },
+      inv(x, y) {
+        const mu = (y - y0) / k0 / (a * (1 - e2 / 4 - 3 * e2 ** 2 / 64 - 5 * e2 ** 3 / 256));
+        const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+        const p1 = mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * Math.sin(2 * mu) + (21 * e1 ** 2 / 16 - 55 * e1 ** 4 / 32) * Math.sin(4 * mu)
+          + (151 * e1 ** 3 / 96) * Math.sin(6 * mu) + (1097 * e1 ** 4 / 512) * Math.sin(8 * mu);
+        const N1 = a / Math.sqrt(1 - e2 * Math.sin(p1) ** 2), T1 = Math.tan(p1) ** 2, C1 = ep2 * Math.cos(p1) ** 2;
+        const R1 = a * (1 - e2) / Math.pow(1 - e2 * Math.sin(p1) ** 2, 1.5), D = (x - x0) / (N1 * k0);
+        const lat = p1 - (N1 * Math.tan(p1) / R1) * (D * D / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ep2) * D ** 4 / 24
+          + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ep2 - 3 * C1 * C1) * D ** 6 / 720);
+        const lon = (D - (1 + 2 * T1 + C1) * D ** 3 / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ep2 + 24 * T1 * T1) * D ** 5 / 120) / Math.cos(p1);
+        return [lon0 + lon / R, lat / R];
+      },
+    };
+  }
+  const id = { fwd: (lon, lat) => [lon, lat], inv: (lon, lat) => [lon, lat] };
+  return {
+    wgs84: { code: 'EPSG:4326', nom: 'WGS84 / RGF93 (GPS)', ...id },
+    l93: { code: 'EPSG:2154', nom: 'Lambert-93', ...lcc(46.5, 44, 49, 3, 700000, 6600000) },
+    cc46: { code: 'EPSG:3946', nom: 'RGF93 CC46', ...lcc(46, 45.25, 46.75, 3, 1700000, 5200000) },
+    utm30: { code: 'EPSG:25830', nom: 'UTM 30N', ...tm(-3, 0.9996, 500000, 0) },
+  };
+})();
+
+function demarrer(D) {
+  const PARCELLES = D.parcelles;
+  const nomParcelle = `${D.section} ${+D.numero}`;
+  const NS = 'http://www.w3.org/2000/svg';
+  // origine du repère local : centre de la parcelle (approximation plane, valable à quelques km)
+  const cible = PARCELLES.find(p => p.s === D.section && p.n === D.numero);
+  const pts0 = cible.g[0][0];
+  const LON0 = pts0.reduce((t, v) => t + v[0], 0) / pts0.length, LAT0 = pts0.reduce((t, v) => t + v[1], 0) / pts0.length;
+  const cleOffset = 'offset-' + D.idu;
+  const fmtDate = (iso) => iso.split('-').reverse().join('/');
+  document.title = `Ma Parcelle ${nomParcelle}`;
+  document.getElementById('titre').textContent = `Parcelle ${nomParcelle} · ${D.commune} (${D.departement})`;
+  document.getElementById('soustitre').innerHTML = `Feuille ${D.feuille} · contenance cadastrale <span class="mono">${D.contenance.toLocaleString('fr-FR')} m²</span> · identifiant <span class="mono">${D.idu}</span> · contour IGN Parcellaire Express`;
+  document.getElementById('source').textContent = `Données : ${D.source}, relevé le ${fmtDate(D.date)}, ${PARCELLES.length} parcelles dans un rayon d'environ ${Math.round(D.rayon_m)} m. Calculs en RGF93 ; le GPS (WGS84) en diffère de moins d'un mètre.`;
+  const KX = Math.cos(LAT0 * Math.PI / 180) * 111320, KY = 110574;
+  const toM = ([lon, lat]) => [(lon - LON0) * KX, (lat - LAT0) * KY];
+  const toLL = ([x, y]) => [x / KX + LON0, y / KY + LAT0];
+
+  const all = PARCELLES.map(p => ({ ...p, rings: p.g.flatMap(poly => poly.map(r => r.map(toM))) }));
+  const mine = all.find(p => p.s === D.section && p.n === D.numero);
+  const ring = mine.rings[0].slice(0, -1); // sommets sans le point de fermeture
+
+  // --- géométrie
+  const segDist = (p, a, b) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+    let t = l2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
+    const q = [a[0] + t * dx, a[1] + t * dy]; return [Math.hypot(p[0] - q[0], p[1] - q[1]), q];
+  };
+  const inside = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < (r[j][0] - r[i][0]) * (p[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; } return c; };
+  const edge = (p) => { let best = [Infinity, null]; for (let i = 0; i < ring.length; i++) { const d = segDist(p, ring[i], ring[(i + 1) % ring.length]); if (d[0] < best[0]) best = d; } return best; };
+  // Angles : sommets où la limite tourne nettement (> 25°), pas les petits points d'une courbe
+  const corners = ring.map((v, i) => {
+    const a = ring[(i - 1 + ring.length) % ring.length], b = ring[(i + 1) % ring.length];
+    const a1 = Math.atan2(v[1] - a[1], v[0] - a[0]), a2 = Math.atan2(b[1] - v[1], b[0] - v[0]);
+    let d = Math.abs(a2 - a1) * 180 / Math.PI; if (d > 180) d = 360 - d; return { v, turn: d, i };
+  }).filter(c => c.turn > 25)
+    // deux angles à moins de 4 m l'un de l'autre (petit décrochement) n'en font qu'un sur le terrain
+    .filter((c, k, arr) => k === 0 || Math.hypot(c.v[0] - arr[k - 1].v[0], c.v[1] - arr[k - 1].v[1]) >= 4)
+    .map((c, k) => ({ ...c, label: String.fromCharCode(65 + k) }));
+  // Largeur : deux fois la plus grande distance d'un point intérieur à la limite (échantillonnage 0,5 m)
+  const largeur = (() => { const xs = ring.map(v => v[0]), ys = ring.map(v => v[1]); let m = 0;
+    for (let x = Math.min(...xs); x <= Math.max(...xs); x += .5) for (let y = Math.min(...ys); y <= Math.max(...ys); y += .5)
+      if (inside([x, y], ring)) m = Math.max(m, edge([x, y])[0]); return 2 * m; })();
+  const cardinal = (deg) => ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'][Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+  const bearing = (from, to) => ((Math.atan2(to[0] - from[0], to[1] - from[1]) * 180 / Math.PI) + 360) % 360;
+  const fmtM = (d) => d < 10 ? d.toFixed(1).replace('.', ',') + ' m' : Math.round(d) + ' m';
+
+  // --- état
+  const st = { pos: null, acc: 10, src: 'sim', offset: [0, 0], view: null, watch: null };
+  try { const o = JSON.parse(localStorage.getItem(cleOffset) || 'null'); if (Array.isArray(o)) st.offset = o; } catch (e) {}
+  const corrected = () => st.pos && [st.pos[0] - st.offset[0], st.pos[1] - st.offset[1]];
+
+  // --- carte
+  const svg = document.getElementById('map');
+  const el = (n, a = {}, parent) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (parent) parent.appendChild(e); return e; };
+  const gRoot = el('g', {}, svg);
+  const gParc = el('g', {}, gRoot), gMine = el('g', {}, gRoot), gLab = el('g', {}, gRoot), gPos = el('g', {}, gRoot);
+  const gHud = el('g', {}, svg);
+  const pathOf = (rings) => rings.map(r => 'M' + r.map(([x, y]) => x.toFixed(2) + ' ' + (-y).toFixed(2)).join('L') + 'Z').join('');
+  const centroid = (r) => { let x = 0, y = 0; r.forEach(v => { x += v[0]; y += v[1]; }); return [x / r.length, y / r.length]; };
+  for (const p of all) {
+    if (p === mine) continue;
+    el('path', { d: pathOf(p.rings), fill: 'var(--parcel)', stroke: 'var(--parcel-edge)', 'stroke-width': .6, 'vector-effect': 'non-scaling-stroke' }, gParc);
+  }
+  el('path', { d: pathOf(mine.rings), fill: 'var(--mine-fill)', 'fill-opacity': .55, stroke: 'var(--mine)', 'stroke-width': 3, 'vector-effect': 'non-scaling-stroke' }, gMine);
+  const labels = all.map(p => ({ p, c: centroid(p.rings[0]) }));
+
+  function fitView() { const xs = ring.map(v => v[0]), ys = ring.map(v => v[1]);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    st.view = { cx, cy, span: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 2.2 }; }
+  fitView();
+
+  function draw() {
+    const W = svg.clientWidth || 600, H = svg.clientHeight || 400, s = Math.min(W, H) / st.view.span;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    gRoot.setAttribute('transform', `translate(${W / 2 - st.view.cx * s} ${H / 2 + st.view.cy * s}) scale(${s})`);
+    // étiquettes : taille fixe à l'écran, seulement si la parcelle est assez grande à l'écran
+    gLab.replaceChildren();
+    const fs = 11 / s;
+    for (const { p, c } of labels) {
+      const xs = p.rings[0].map(v => v[0]); const w = (Math.max(...xs) - Math.min(...xs)) * s;
+      if (p !== mine && w < 26) continue;
+      const t = el('text', { x: c[0], y: -c[1], 'font-size': p === mine ? fs * 1.5 : fs, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
+        fill: p === mine ? 'var(--ink)' : 'var(--muted)', 'font-family': 'var(--f-mono)', 'font-weight': p === mine ? 700 : 400 }, gLab);
+      t.textContent = (p.s !== D.section ? p.s + ' ' : '') + String(+p.n);
+    }
+    for (const c of corners) {
+      el('circle', { cx: c.v[0], cy: -c.v[1], r: 4 / s, fill: 'var(--panel)', stroke: 'var(--mine)', 'stroke-width': 2 / s }, gLab);
+      const t = el('text', { x: c.v[0] + 7 / s, y: -c.v[1] - 7 / s, 'font-size': 13 / s, fill: 'var(--mine)', 'font-family': 'var(--f-disp)', 'font-weight': 700 }, gLab);
+      t.textContent = c.label;
+    }
+    // position
+    gPos.replaceChildren();
+    const p = corrected();
+    if (p) {
+      const [d, q] = edge(p);
+      el('line', { x1: p[0], y1: -p[1], x2: q[0], y2: -q[1], stroke: 'var(--mark)', 'stroke-width': 2, 'stroke-dasharray': '6 4', 'vector-effect': 'non-scaling-stroke' }, gPos);
+      el('circle', { cx: p[0], cy: -p[1], r: st.acc, fill: 'var(--mark-soft)', stroke: 'var(--mark)', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', class: 'pulse' }, gPos);
+      el('circle', { cx: p[0], cy: -p[1], r: 6 / s, fill: 'var(--mark)', stroke: '#fff', 'stroke-width': 2 / s }, gPos);
+    }
+    // nord + échelle
+    gHud.replaceChildren();
+    const nx = 26, ny = H - 84;
+    el('path', { d: `M${nx} ${ny - 18} L${nx + 8} ${ny + 6} L${nx} ${ny} L${nx - 8} ${ny + 6} Z`, fill: 'var(--ink)' }, gHud);
+    const tn = el('text', { x: nx, y: ny - 24, 'text-anchor': 'middle', 'font-family': 'var(--f-disp)', 'font-weight': 700, 'font-size': 14, fill: 'var(--ink)' }, gHud); tn.textContent = 'N';
+    const nice = [5, 10, 20, 25, 50, 100, 200, 250, 500]; let m = nice.find(v => v * s > 70) || 500;
+    const sx = 56, sy = H - 62;
+    el('rect', { x: sx, y: sy, width: m * s, height: 5, fill: 'var(--ink)' }, gHud);
+    const ts = el('text', { x: sx + m * s / 2, y: sy - 5, 'text-anchor': 'middle', 'font-family': 'var(--f-mono)', 'font-size': 11, fill: 'var(--ink)' }, gHud); ts.textContent = m + ' m';
+  }
+
+  // --- interactions carte : glisser, pincer, toucher
+  const ptrs = new Map(); let moved = false, startDist = 0, startSpan = 0;
+  const screenToM = (cx, cy) => { const r = svg.getBoundingClientRect(), s = Math.min(r.width, r.height) / st.view.span;
+    return [st.view.cx + (cx - r.left - r.width / 2) / s, st.view.cy - (cy - r.top - r.height / 2) / s]; };
+  svg.addEventListener('pointerdown', (e) => { svg.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); moved = false;
+    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; startDist = Math.hypot(a[0] - b[0], a[1] - b[1]); startSpan = st.view.span; } });
+  svg.addEventListener('pointermove', (e) => { if (!ptrs.has(e.pointerId)) return; const prev = ptrs.get(e.pointerId); const cur = [e.clientX, e.clientY];
+    if (ptrs.size === 1) { const dx = cur[0] - prev[0], dy = cur[1] - prev[1]; if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
+      if (moved) { const r = svg.getBoundingClientRect(), s = Math.min(r.width, r.height) / st.view.span; st.view.cx -= dx / s; st.view.cy += dy / s; draw(); } }
+    ptrs.set(e.pointerId, cur);
+    if (ptrs.size === 2) { moved = true; const [a, b] = [...ptrs.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (startDist > 0) { st.view.span = Math.min(900, Math.max(15, startSpan * startDist / d)); draw(); } } });
+  const up = (e) => { if (ptrs.size === 1 && !moved && st.src === 'sim') { const m = screenToM(e.clientX, e.clientY); st.pos = [m[0] + st.offset[0], m[1] + st.offset[1]]; update(); }
+    ptrs.delete(e.pointerId); };
+  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', (e) => ptrs.delete(e.pointerId));
+  svg.addEventListener('wheel', (e) => { e.preventDefault(); st.view.span = Math.min(900, Math.max(15, st.view.span * (e.deltaY > 0 ? 1.15 : 1 / 1.15))); draw(); }, { passive: false });
+  document.getElementById('zin').onclick = () => { st.view.span = Math.max(15, st.view.span / 1.4); draw(); };
+  document.getElementById('zout').onclick = () => { st.view.span = Math.min(900, st.view.span * 1.4); draw(); };
+  document.getElementById('zfit').onclick = () => { fitView(); draw(); };
+  addEventListener('resize', draw);
+
+  // --- guidage
+  const arrowSvg = (deg) => `<svg class="arrow" viewBox="-10 -10 20 20" aria-hidden="true"><path d="M0 -8 L5 6 L0 3 L-5 6 Z" fill="currentColor" transform="rotate(${deg.toFixed(0)})"/></svg>`;
+  function update() {
+    draw();
+    const pill = document.getElementById('pill'), vt = document.getElementById('verdictTxt');
+    const p = corrected();
+    if (!p) return;
+    const [d, q] = edge(p), ins = inside(p, ring);
+    const unsure = d < st.acc;
+    pill.className = 'pill ' + (unsure ? 'unsure' : ins ? 'in' : 'out');
+    pill.textContent = unsure ? 'Incertain' : ins ? 'Dans la parcelle' : 'Hors parcelle';
+    vt.textContent = unsure
+      ? `Vous êtes à ${fmtM(d)} de la limite, moins que la précision (±${Math.round(st.acc)} m) : impossible de trancher. Rapprochez-vous d'un angle et recalez.`
+      : ins ? `Vous êtes dans la parcelle, à ${fmtM(d)} de la limite la plus proche.` : `Vous êtes hors de la parcelle, à ${fmtM(d)} de sa limite.`;
+    const be = bearing(p, q);
+    document.getElementById('dEdge').textContent = fmtM(d);
+    document.getElementById('bEdge').innerHTML = arrowSvg(be) + ` vers le ${cardinal(be)} (${Math.round(be)}°)`;
+    let bc = null; for (const c of corners) { const dd = Math.hypot(c.v[0] - p[0], c.v[1] - p[1]); if (!bc || dd < bc.d) bc = { c, d: dd }; }
+    const bb = bearing(p, bc.c.v);
+    document.getElementById('dCorner').textContent = fmtM(bc.d);
+    document.getElementById('bCorner').innerHTML = arrowSvg(bb) + ` angle ${bc.c.label}, vers le ${cardinal(bb)} (${Math.round(bb)}°)`;
+    const fiab = document.getElementById('fiab');
+    const ratio = st.acc / (largeur / 2);
+    fiab.textContent = `Largeur de la parcelle ≈ ${fmtM(largeur)} ; précision de la position ±${Math.round(st.acc)} m. `
+      + (ratio >= 1 ? 'La marge d\'erreur dépasse la demi-largeur : le GPS seul ne peut pas dire si vous êtes dedans. Mesurez depuis un angle reconnu.'
+        : ratio > .5 ? 'Marge d\'erreur importante par rapport à la largeur : vérifiez depuis un angle reconnu.'
+        : 'Marge d\'erreur faible par rapport à la largeur.');
+    showPos();
+  }
+
+  // --- GPS
+  const gpsMsg = document.getElementById('gpsMsg');
+  document.getElementById('gpsBtn').onclick = () => {
+    if (!('geolocation' in navigator)) { gpsMsg.textContent = 'Ce navigateur ne donne pas accès au GPS.'; return; }
+    gpsMsg.textContent = 'Recherche de la position…';
+    if (st.watch != null) navigator.geolocation.clearWatch(st.watch);
+    st.watch = navigator.geolocation.watchPosition((g) => {
+      st.src = 'gps'; document.getElementById('simBtn').setAttribute('aria-pressed', 'false');
+      st.pos = toM([g.coords.longitude, g.coords.latitude]); st.acc = Math.max(1, g.coords.accuracy);
+      const dist = Math.hypot(st.pos[0] - ring[0][0], st.pos[1] - ring[0][1]);
+      gpsMsg.textContent = `GPS actif : précision annoncée ±${Math.round(g.coords.accuracy)} m.` + (dist > 2000 ? ` Vous êtes à ${(dist / 1000).toFixed(1).replace('.', ',')} km de la parcelle.` : '');
+      update();
+    }, (err) => { gpsMsg.textContent = err.code === 1
+      ? 'Accès à la position refusé ici. Dans cet aperçu, utilisez la simulation ; sur le terrain, ouvrez la page depuis son adresse web dans le navigateur du téléphone.'
+      : 'Position indisponible pour le moment (' + err.message + ').'; }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 });
+  };
+  document.getElementById('simBtn').onclick = (e) => { st.src = 'sim'; e.currentTarget.setAttribute('aria-pressed', 'true');
+    if (st.watch != null) { navigator.geolocation.clearWatch(st.watch); st.watch = null; } st.acc = +document.getElementById('acc').value; gpsMsg.textContent = 'Simulation : touchez la carte.'; update(); };
+  const accEl = document.getElementById('acc');
+  accEl.oninput = () => { document.getElementById('accVal').textContent = accEl.value + ' m'; if (st.src === 'sim') { st.acc = +accEl.value; update(); } };
+
+  // --- saisie de coordonnées
+  const parseNum = (s) => { s = String(s).trim().replace(',', '.'); let sign = 1;
+    if (/[OWSow]\s*$/.test(s)) { sign = -1; } s = s.replace(/[NESOWnesow°\s]/g, ''); const v = parseFloat(s); return isNaN(v) ? NaN : sign * v; };
+  document.getElementById('goCoord').onclick = () => {
+    const sys = document.getElementById('sysIn').value, a = parseNum(document.getElementById('c1').value), b = parseNum(document.getElementById('c2').value);
+    const msg = document.getElementById('coordMsg');
+    if (isNaN(a) || isNaN(b)) { msg.textContent = 'Saisissez deux nombres.'; return; }
+    let ll = sys === 'wgs84' ? [b, a] : PROJ[sys].inv(a, b);
+    const m = toM(ll), dist = Math.hypot(m[0], m[1]);
+    if (dist > 5000) { msg.textContent = `Ce point est à ${(dist / 1000).toFixed(0)} km de la parcelle : vérifiez le système choisi et le signe de la longitude.`; }
+    else msg.textContent = '';
+    st.src = 'sim'; document.getElementById('simBtn').setAttribute('aria-pressed', 'true');
+    st.pos = [m[0] + st.offset[0], m[1] + st.offset[1]]; st.acc = +accEl.value;
+    if (dist < 5000) { st.view.cx = m[0]; st.view.cy = m[1]; }
+    update();
+  };
+
+  // --- recalage
+  const cornerSel = document.getElementById('cornerSel');
+  for (const c of corners) { const o = document.createElement('option'); o.value = c.label; o.textContent = 'Angle ' + c.label; cornerSel.appendChild(o); }
+  const recalMsg = document.getElementById('recalMsg');
+  const showRecal = () => { const [ox, oy] = st.offset; const d = Math.hypot(ox, oy);
+    recalMsg.textContent = d ? `Recalage actif : la position brute est décalée de ${fmtM(d)} vers le ${cardinal(bearing([0, 0], [ox, oy]))} ; ce décalage est retiré.` : 'Aucun recalage.'; };
+  document.getElementById('recal').onclick = () => {
+    if (!st.pos) { recalMsg.textContent = 'Il faut d\'abord une position (GPS ou simulation).'; return; }
+    const c = corners.find(c => c.label === cornerSel.value);
+    st.offset = [st.pos[0] - c.v[0], st.pos[1] - c.v[1]];
+    try { localStorage.setItem(cleOffset, JSON.stringify(st.offset)); } catch (e) {}
+    showRecal(); update(); };
+  document.getElementById('unrecal').onclick = () => { st.offset = [0, 0]; try { localStorage.removeItem(cleOffset); } catch (e) {} showRecal(); update(); };
+  showRecal();
+
+  // --- coordonnées des angles
+  const sysOut = document.getElementById('sysOut'), table = document.getElementById('corners');
+  const fmtC = (sys, ll) => { if (sys === 'wgs84') { return [ll[1].toFixed(6) + ' N', Math.abs(ll[0]).toFixed(6) + (ll[0] < 0 ? ' O' : ' E')]; }
+    const xy = PROJ[sys].fwd(ll[0], ll[1]); return [xy[0].toFixed(2), xy[1].toFixed(2)]; };
+  function cornersTable() {
+    const sys = sysOut.value, h = sys === 'wgs84' ? ['Latitude', 'Longitude'] : sys === 'utm30' ? ['E', 'N'] : ['X', 'Y'];
+    table.replaceChildren();
+    const thead = table.createTHead().insertRow(); ['Angle', h[0], h[1], 'Vers le suivant'].forEach(t => { const th = document.createElement('th'); th.textContent = t; thead.appendChild(th); });
+    const tb = table.createTBody();
+    corners.forEach((c, k) => { const n = corners[(k + 1) % corners.length]; const r = tb.insertRow(); const v = fmtC(sys, toLL(c.v));
+      const b = bearing(c.v, n.v), d = Math.hypot(n.v[0] - c.v[0], n.v[1] - c.v[1]);
+      [c.label, v[0], v[1], `${n.label} : ${fmtM(d)} au ${Math.round(b)}°`].forEach((t, i) => { const td = r.insertCell(); td.textContent = t; if (i === 1 || i === 2) td.className = 'num'; }); });
+    showPos();
+  }
+  function showPos() { const p = corrected(), box = document.getElementById('posCoords');
+    if (!p) { box.textContent = ''; return; }
+    const ll = toLL(p); box.textContent = 'Votre position : ' + ['wgs84', 'l93', 'cc46', 'utm30'].map(s => `${PROJ[s].nom} (${PROJ[s].code}) ${fmtC(s, ll).join(' ; ')}`).join(' · '); }
+  sysOut.onchange = cornersTable; cornersTable();
+  document.getElementById('copyBtn').onclick = async (e) => {
+    const sys = sysOut.value, txt = `Parcelle ${nomParcelle} ${D.commune} – ${PROJ[sys].nom} (${PROJ[sys].code})\n` + corners.map(c => c.label + '\t' + fmtC(sys, toLL(c.v)).join('\t')).join('\n');
+    try { await navigator.clipboard.writeText(txt); e.target.textContent = 'Copié'; } catch (err) { e.target.textContent = 'Copie refusée'; }
+    setTimeout(() => e.target.textContent = 'Copier', 1500); };
+
+  // Position d'exemple : un point fourni par le fichier de données (ex. celui de la fiche cadastrale), sinon le centre
+  if (D.exemple) {
+    st.pos = toM(PROJ[D.exemple.systeme].inv(D.exemple.x, D.exemple.y));
+    document.getElementById('maphint').textContent = `Exemple : ${D.exemple.libelle}. Touchez la carte pour déplacer la position.`;
+  } else {
+    st.pos = centroid(ring);
+    document.getElementById('maphint').textContent = 'Exemple : le centre de la parcelle. Touchez la carte pour déplacer la position.';
+  }
+  update();
+}
+
+// --- chargement : ?p=<identifiant cadastral> choisit la parcelle (fichier donnees/<idu>.json)
+const IDU_DEFAUT = '173970000D1300';
+(async () => {
+  const idu = (new URLSearchParams(location.search).get('p') || IDU_DEFAUT).replace(/[^0-9A-Za-z]/g, '');
+  try {
+    const r = await fetch(`donnees/${idu}.json`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    demarrer(await r.json());
+  } catch (e) {
+    document.getElementById('titre').textContent = 'Parcelle introuvable';
+    document.getElementById('soustitre').textContent = `Impossible de charger donnees/${idu}.json (${e.message}). Vérifiez l'adresse, ou ouvrez la page une première fois avec du réseau.`;
+  }
+})();
+
+// --- hors ligne : un service worker garde la page et les données en mémoire après une première visite
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').then(() => {
+    document.getElementById('horsligne').textContent = 'Prototype · disponible hors ligne';
+  }).catch(() => {});
+}
+</script>
+</body>
+</html>

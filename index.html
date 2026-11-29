@@ -98,6 +98,7 @@ details summary { cursor: pointer; font-weight: 600; }
         <button id="zin" aria-label="Zoomer">+</button>
         <button id="zout" aria-label="Dézoomer">−</button>
         <button id="zfit" aria-label="Recentrer sur la parcelle">⌖</button>
+        <button id="zrot" aria-pressed="true" title="Carte orientée selon le téléphone. Appuyer pour remettre le nord en haut." hidden>N</button>
       </div>
       <div class="maphint" id="maphint">Touchez la carte pour simuler votre position. Glissez pour déplacer.</div>
     </div>
@@ -308,7 +309,7 @@ function demarrer(D) {
   const fmtM = (d) => d < 10 ? d.toFixed(1).replace('.', ',') + ' m' : Math.round(d) + ' m';
 
   // --- état
-  const st = { pos: null, acc: 10, src: 'sim', offset: [0, 0], view: null, watch: null, cap: null };
+  const st = { pos: null, acc: 10, src: 'sim', offset: [0, 0], view: null, watch: null, cap: null, carteSuit: true };
   try { const o = JSON.parse(localStorage.getItem(cleOffset) || 'null'); if (Array.isArray(o)) st.offset = o; } catch (e) {}
   const corrected = () => st.pos && [st.pos[0] - st.offset[0], st.pos[1] - st.offset[1]];
 
@@ -335,20 +336,19 @@ function demarrer(D) {
   function draw() {
     const W = svg.clientWidth || 600, H = svg.clientHeight || 400, s = Math.min(W, H) / st.view.span;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    gRoot.setAttribute('transform', `translate(${W / 2 - st.view.cx * s} ${H / 2 + st.view.cy * s}) scale(${s})`);
     // étiquettes : taille fixe à l'écran, seulement si la parcelle est assez grande à l'écran
     gLab.replaceChildren();
     const fs = 11 / s;
     for (const { p, c } of labels) {
       const xs = p.rings[0].map(v => v[0]); const w = (Math.max(...xs) - Math.min(...xs)) * s;
       if (p !== mine && w < 26) continue;
-      const t = el('text', { x: c[0], y: -c[1], 'font-size': p === mine ? fs * 1.5 : fs, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
+      const t = el('text', { x: c[0], y: -c[1], class: 'lbl', 'font-size': p === mine ? fs * 1.5 : fs, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
         fill: p === mine ? 'var(--ink)' : 'var(--muted)', 'font-family': 'var(--f-mono)', 'font-weight': p === mine ? 700 : 400 }, gLab);
       t.textContent = (p.s !== D.section ? p.s + ' ' : '') + String(+p.n);
     }
     for (const c of corners) {
       el('circle', { cx: c.v[0], cy: -c.v[1], r: 4 / s, fill: 'var(--panel)', stroke: 'var(--mine)', 'stroke-width': 2 / s }, gLab);
-      const t = el('text', { x: c.v[0] + 7 / s, y: -c.v[1] - 7 / s, 'font-size': 13 / s, fill: 'var(--mine)', 'font-family': 'var(--f-disp)', 'font-weight': 700 }, gLab);
+      const t = el('text', { x: c.v[0] + 7 / s, y: -c.v[1] - 7 / s, class: 'lbl', 'font-size': 13 / s, fill: 'var(--mine)', 'font-family': 'var(--f-disp)', 'font-weight': 700 }, gLab);
       t.textContent = c.label;
     }
     // position
@@ -363,23 +363,41 @@ function demarrer(D) {
     // nord + échelle
     gHud.replaceChildren();
     const nx = 26, ny = H - 84;
-    el('path', { d: `M${nx} ${ny - 18} L${nx + 8} ${ny + 6} L${nx} ${ny} L${nx - 8} ${ny + 6} Z`, fill: 'var(--ink)' }, gHud);
-    const tn = el('text', { x: nx, y: ny - 24, 'text-anchor': 'middle', 'font-family': 'var(--f-disp)', 'font-weight': 700, 'font-size': 14, fill: 'var(--ink)' }, gHud); tn.textContent = 'N';
+    gNord = el('g', {}, gHud);
+    el('path', { d: `M${nx} ${ny - 18} L${nx + 8} ${ny + 6} L${nx} ${ny} L${nx - 8} ${ny + 6} Z`, fill: 'var(--ink)' }, gNord);
+    const tn = el('text', { x: nx, y: ny - 24, 'text-anchor': 'middle', 'font-family': 'var(--f-disp)', 'font-weight': 700, 'font-size': 14, fill: 'var(--ink)' }, gNord); tn.textContent = 'N';
     const nice = [5, 10, 20, 25, 50, 100, 200, 250, 500]; let m = nice.find(v => v * s > 70) || 500;
     const sx = 56, sy = H - 62;
     el('rect', { x: sx, y: sy, width: m * s, height: 5, fill: 'var(--ink)' }, gHud);
     const ts = el('text', { x: sx + m * s / 2, y: sy - 5, 'text-anchor': 'middle', 'font-family': 'var(--f-mono)', 'font-size': 11, fill: 'var(--ink)' }, gHud); ts.textContent = m + ' m';
+    placer();
   }
+
+  // Rotation de la carte : avec la boussole, le haut de la carte est la direction du téléphone.
+  // placer() ne reconstruit rien : il applique la rotation (appelé à chaque nouveau cap).
+  let gNord = null;
+  const rotCarte = () => (st.cap != null && st.carteSuit ? st.cap : 0);
+  function placer() {
+    const W = svg.clientWidth || 600, H = svg.clientHeight || 400, s = Math.min(W, H) / st.view.span, r = rotCarte();
+    gRoot.setAttribute('transform', `translate(${W / 2} ${H / 2}) rotate(${(-r).toFixed(1)}) scale(${s}) translate(${-st.view.cx} ${st.view.cy})`);
+    // les étiquettes restent droites
+    gLab.querySelectorAll('text.lbl').forEach((t) => t.setAttribute('transform', r ? `rotate(${r.toFixed(1)} ${t.getAttribute('x')} ${t.getAttribute('y')})` : ''));
+    if (gNord) gNord.setAttribute('transform', r ? `rotate(${(-r).toFixed(1)} 26 ${H - 92})` : '');
+    zrot.hidden = st.cap == null;
+  }
+  // écran -> carte, en défaisant la rotation
+  const ecranVersCarte = (u, v, s) => { const r = rotCarte() * Math.PI / 180, c = Math.cos(r), n = Math.sin(r);
+    return [(u * c - v * n) / s, -(u * n + v * c) / s]; };
 
   // --- interactions carte : glisser, pincer, toucher
   const ptrs = new Map(); let moved = false, startDist = 0, startSpan = 0;
   const screenToM = (cx, cy) => { const r = svg.getBoundingClientRect(), s = Math.min(r.width, r.height) / st.view.span;
-    return [st.view.cx + (cx - r.left - r.width / 2) / s, st.view.cy - (cy - r.top - r.height / 2) / s]; };
+    const d = ecranVersCarte(cx - r.left - r.width / 2, cy - r.top - r.height / 2, s); return [st.view.cx + d[0], st.view.cy + d[1]]; };
   svg.addEventListener('pointerdown', (e) => { svg.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); moved = false;
     if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; startDist = Math.hypot(a[0] - b[0], a[1] - b[1]); startSpan = st.view.span; } });
   svg.addEventListener('pointermove', (e) => { if (!ptrs.has(e.pointerId)) return; const prev = ptrs.get(e.pointerId); const cur = [e.clientX, e.clientY];
     if (ptrs.size === 1) { const dx = cur[0] - prev[0], dy = cur[1] - prev[1]; if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
-      if (moved) { const r = svg.getBoundingClientRect(), s = Math.min(r.width, r.height) / st.view.span; st.view.cx -= dx / s; st.view.cy += dy / s; draw(); } }
+      if (moved) { const r = svg.getBoundingClientRect(), s = Math.min(r.width, r.height) / st.view.span; const d = ecranVersCarte(dx, dy, s); st.view.cx -= d[0]; st.view.cy -= d[1]; draw(); } }
     ptrs.set(e.pointerId, cur);
     if (ptrs.size === 2) { moved = true; const [a, b] = [...ptrs.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
       if (startDist > 0) { st.view.span = Math.min(900, Math.max(15, startSpan * startDist / d)); draw(); } } });
@@ -390,6 +408,10 @@ function demarrer(D) {
   document.getElementById('zin').onclick = () => { st.view.span = Math.max(15, st.view.span / 1.4); draw(); };
   document.getElementById('zout').onclick = () => { st.view.span = Math.min(900, st.view.span * 1.4); draw(); };
   document.getElementById('zfit').onclick = () => { fitView(); draw(); };
+  const zrot = document.getElementById('zrot');
+  zrot.onclick = () => { st.carteSuit = !st.carteSuit; zrot.setAttribute('aria-pressed', String(st.carteSuit));
+    zrot.textContent = st.carteSuit ? 'N' : '⟳'; zrot.title = st.carteSuit ? 'Carte orientée selon le téléphone. Appuyer pour remettre le nord en haut.' : 'Nord en haut. Appuyer pour orienter la carte selon le téléphone.';
+    placer(); };
   addEventListener('resize', draw);
 
   // --- guidage
@@ -438,7 +460,7 @@ function demarrer(D) {
   // On corrige de l'orientation de l'écran et on lisse (moyenne circulaire) pour éviter que la flèche tremble.
   // La déclinaison magnétique (~1° ici) est négligeable devant la précision d'une boussole de téléphone.
   const compBtn = document.getElementById('compBtn'), compMsg = document.getElementById('compMsg');
-  let compOn = false, compEvt = null, lisse = null, rafPending = false, compTimer = null;
+  let compOn = false, capAffiche = 0, compEvt = null, lisse = null, rafPending = false, compTimer = null;
   const angleEcran = () => (screen.orientation && screen.orientation.angle) || window.orientation || 0;
   function surOrientation(e) {
     let h = null;
@@ -451,13 +473,14 @@ function demarrer(D) {
     lisse = lisse ? [lisse[0] * (1 - k) + Math.sin(r) * k, lisse[1] * (1 - k) + Math.cos(r) * k] : [Math.sin(r), Math.cos(r)];
     st.cap = (Math.atan2(lisse[0], lisse[1]) * 180 / Math.PI + 360) % 360;
     if (!rafPending) { rafPending = true; requestAnimationFrame(() => { rafPending = false; orienter();
+      if (Math.abs(((st.cap - capAffiche + 540) % 360) - 180) > 0.7) { capAffiche = st.cap; placer(); }
       compMsg.textContent = `Téléphone tourné ${vers(st.cap)} (${Math.round(st.cap)}°). Tenez-le à plat, haut de l'écran devant vous.`; }); }
   }
   function arreterBoussole(msg) {
     if (compEvt) removeEventListener(compEvt, surOrientation);
     compOn = false; compEvt = null; lisse = null; st.cap = null; clearTimeout(compTimer);
     compBtn.setAttribute('aria-pressed', 'false'); compBtn.textContent = 'Activer la boussole';
-    compMsg.textContent = msg || 'Les flèches indiquent le nord en haut.'; orienter();
+    compMsg.textContent = msg || 'Les flèches indiquent le nord en haut.'; orienter(); placer();
   }
   compBtn.onclick = async () => {
     if (compOn) { arreterBoussole(); return; }

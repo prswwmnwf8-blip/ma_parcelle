@@ -20,7 +20,7 @@ Parcelle par défaut : **0D 1300, Saint-Savinien (17)**, 2 828 m².
 - Adresse de base : la parcelle par défaut (`173970000D1300`).
 - Autre parcelle : `index.html?p=<identifiant>`, par exemple `?p=173970000D1298`. Le fichier `donnees/<identifiant>.json` doit exister.
 - Sur le terrain, ouvrez la page **une première fois avec du réseau** : elle reste ensuite disponible hors ligne.
-- Boussole : le bouton « Activer la boussole » fait tourner les flèches de guidage selon la direction du téléphone (tenu à plat, haut de l'écran devant soi) et indique « droit devant », « à droite », etc. Sur iPhone, Safari demande une autorisation.
+- Boussole : le bouton « Activer la boussole » fait tourner les flèches de guidage selon la direction du téléphone (tenu à plat, haut de l'écran devant soi) et indique « droit devant », « à droite », etc. Sur iPhone, Safari demande une autorisation. La carte tourne aussi pour que le haut de l'écran soit la direction du téléphone ; le bouton « N » à droite de la carte remet le nord en haut.
 - Recalage : placez-vous sur un angle reconnaissable (borne, coin de clôture), choisissez-le, puis appuyez sur « Je suis ici ». Le décalage mesuré entre GPS et plan est retiré de toutes les positions suivantes et mémorisé sur le téléphone.
 
 Le GPS du téléphone ne fonctionne que si la page est servie en **https** (GitHub Pages par exemple), pas en ouvrant le fichier localement.

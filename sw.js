@@ -1,6 +1,6 @@
 // Service worker : garde l'application et les données en cache pour un usage sans réseau.
 // Stratégie : réseau d'abord (pour avoir les mises à jour), cache si le réseau manque.
-const CACHE = 'ma-parcelle-v2';
+const CACHE = 'ma-parcelle-v3';
 const BASE = ['./', 'index.html', 'donnees/173970000D1300.json'];
 
 self.addEventListener('install', (e) => {

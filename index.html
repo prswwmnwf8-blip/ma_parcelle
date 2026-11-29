@@ -186,6 +186,34 @@ details summary { cursor: pointer; font-weight: 600; }
     </section>
   </div>
 
+  <section class="box" id="releve">
+    <h2>Points relevés</h2>
+    <div class="note">Notez sur place les points utiles au géomètre : bornes trouvées, piquets, coins de clôture, arbres de limite. Avec le GPS, la position est moyennée pendant quelques secondes : restez immobile. Le recalage éventuel est appliqué.</div>
+    <div class="row">
+      <input id="ptNom" aria-label="Nom du point" placeholder="Nom (ex. borne nord)" maxlength="40">
+      <select id="ptType" aria-label="Type de point">
+        <option>borne</option><option>piquet</option><option>clôture</option><option>arbre</option><option>fossé</option><option>autre</option>
+      </select>
+    </div>
+    <div class="row">
+      <input id="ptRem" aria-label="Remarque" placeholder="Remarque (facultatif)" maxlength="120">
+      <button class="primary" id="ptBtn">Relever ce point</button>
+    </div>
+    <div id="ptMsg" class="note" aria-live="polite"></div>
+    <div class="tablewrap"><table id="ptTable"></table></div>
+    <div class="row">
+      <label><input type="checkbox" id="exAngles" checked> inclure les angles cadastraux</label>
+    </div>
+    <div class="row">
+      <button id="exCsv">Exporter CSV</button>
+      <button id="exGeo">Exporter GeoJSON</button>
+      <button id="exKml">Exporter KML</button>
+      <button id="exShare" hidden>Partager…</button>
+      <button id="ptClear">Tout effacer</button>
+    </div>
+    <div class="note">CSV : pour un tableur ou un logiciel de topographie (Lambert-93, CC46 et WGS84, séparateur point-virgule). GeoJSON : pour QGIS. KML : pour Google Earth. Les points restent dans ce téléphone tant que vous ne les effacez pas ; exportez-les pour les garder.</div>
+  </section>
+
   <section class="box">
     <h2>Ce que cet outil ne fait pas</h2>
     <div class="warnbox">Le cadastre n'est pas un bornage : seule une limite fixée par un géomètre-expert fait foi. Cette application donne une indication pour s'orienter, à vérifier sur place. Ne coupez rien à proximité d'une limite sans accord du voisin ou bornage.</div>
@@ -311,6 +339,11 @@ function demarrer(D) {
   // --- état
   const st = { pos: null, acc: 10, src: 'sim', offset: [0, 0], view: null, watch: null, cap: null, carteSuit: true };
   try { const o = JSON.parse(localStorage.getItem(cleOffset) || 'null'); if (Array.isArray(o)) st.offset = o; } catch (e) {}
+  const cleReleves = 'releves-' + D.idu;
+  let releves = [];
+  try { const r = JSON.parse(localStorage.getItem(cleReleves) || '[]'); if (Array.isArray(r)) releves = r; } catch (e) {}
+  let collecte = null, dernierFix = null; // échantillons GPS pendant un relevé moyenné (sans doublon de date)
+  const ajouterMesure = (f) => { if (collecte && !collecte.some(m => m.t === f.t)) collecte.push(f); };
   const corrected = () => st.pos && [st.pos[0] - st.offset[0], st.pos[1] - st.offset[1]];
 
   // --- carte
@@ -350,6 +383,13 @@ function demarrer(D) {
       el('circle', { cx: c.v[0], cy: -c.v[1], r: 4 / s, fill: 'var(--panel)', stroke: 'var(--mine)', 'stroke-width': 2 / s }, gLab);
       const t = el('text', { x: c.v[0] + 7 / s, y: -c.v[1] - 7 / s, class: 'lbl', 'font-size': 13 / s, fill: 'var(--mine)', 'font-family': 'var(--f-disp)', 'font-weight': 700 }, gLab);
       t.textContent = c.label;
+    }
+    // points relevés
+    for (const pt of releves) {
+      const m = toM([pt.lon, pt.lat]);
+      el('rect', { x: m[0] - 4 / s, y: -m[1] - 4 / s, width: 8 / s, height: 8 / s, fill: 'var(--panel)', stroke: 'var(--ink)', 'stroke-width': 2 / s }, gLab);
+      const t = el('text', { x: m[0] + 7 / s, y: -m[1] + 4 / s, class: 'lbl', 'font-size': 11 / s, fill: 'var(--ink)', 'font-family': 'var(--f-mono)', 'font-weight': 600 }, gLab);
+      t.textContent = 'P' + pt.num;
     }
     // position
     gPos.replaceChildren();
@@ -506,6 +546,8 @@ function demarrer(D) {
     st.watch = navigator.geolocation.watchPosition((g) => {
       st.src = 'gps'; document.getElementById('simBtn').setAttribute('aria-pressed', 'false');
       st.pos = toM([g.coords.longitude, g.coords.latitude]); st.acc = Math.max(1, g.coords.accuracy);
+      dernierFix = { p: st.pos.slice(), acc: st.acc, t: g.timestamp, recu: Date.now() };
+      ajouterMesure(dernierFix);
       const dist = Math.hypot(st.pos[0] - ring[0][0], st.pos[1] - ring[0][1]);
       gpsMsg.textContent = `GPS actif : précision annoncée ±${Math.round(g.coords.accuracy)} m.` + (dist > 2000 ? ` Vous êtes à ${(dist / 1000).toFixed(1).replace('.', ',')} km de la parcelle.` : '');
       update();
@@ -572,6 +614,118 @@ function demarrer(D) {
     const sys = sysOut.value, txt = `Parcelle ${nomParcelle} ${D.commune} – ${PROJ[sys].nom} (${PROJ[sys].code})\n` + corners.map(c => c.label + '\t' + fmtC(sys, toLL(c.v)).join('\t')).join('\n');
     try { await navigator.clipboard.writeText(txt); e.target.textContent = 'Copié'; } catch (err) { e.target.textContent = 'Copie refusée'; }
     setTimeout(() => e.target.textContent = 'Copier', 1500); };
+
+  // --- points relevés et export
+  const ptMsg = document.getElementById('ptMsg'), ptTable = document.getElementById('ptTable'), ptBtn = document.getElementById('ptBtn');
+  const sauverReleves = () => { try { localStorage.setItem(cleReleves, JSON.stringify(releves)); } catch (e) {} };
+  const fmtDH = (iso) => new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+  function tableReleves() {
+    ptTable.replaceChildren();
+    if (!releves.length) { ptMsg.textContent ||= 'Aucun point relevé.'; return; }
+    const h = ptTable.createTHead().insertRow();
+    ['N°', 'Nom', 'Type', 'X L93', 'Y L93', 'Précision', ''].forEach(t => { const th = document.createElement('th'); th.textContent = t; h.appendChild(th); });
+    const tb = ptTable.createTBody();
+    for (const pt of releves) {
+      const r = tb.insertRow(), xy = PROJ.l93.fwd(pt.lon, pt.lat);
+      ['P' + pt.num, pt.nom, pt.type, xy[0].toFixed(2), xy[1].toFixed(2), '±' + Math.round(pt.precision) + ' m'].forEach((t, i) => {
+        const td = r.insertCell(); td.textContent = t; if (i >= 3 && i <= 5) td.className = 'num'; });
+      const b = document.createElement('button'); b.textContent = '✕'; b.setAttribute('aria-label', 'Supprimer le point P' + pt.num);
+      b.onclick = () => { if (!confirm(`Supprimer le point P${pt.num} (${pt.nom}) ?`)) return; releves = releves.filter(x => x !== pt); sauverReleves(); tableReleves(); draw(); };
+      r.insertCell().appendChild(b);
+    }
+  }
+  function enregistrer(p, acc, n, dispersion) {
+    const ll = toLL(p), [d] = edge(p);
+    const num = releves.reduce((m, x) => Math.max(m, x.num), 0) + 1;
+    const nomEl = document.getElementById('ptNom'), remEl = document.getElementById('ptRem');
+    const pt = { num, nom: nomEl.value.trim() || `Point ${num}`, type: document.getElementById('ptType').value, remarque: remEl.value.trim(),
+      lat: +ll[1].toFixed(8), lon: +ll[0].toFixed(8), precision: +acc.toFixed(1), mesures: n, dispersion: dispersion == null ? null : +dispersion.toFixed(1),
+      source: st.src === 'gps' ? 'GPS' : 'saisie', recalage: +Math.hypot(st.offset[0], st.offset[1]).toFixed(1),
+      dans_parcelle: inside(p, ring), distance_limite: +d.toFixed(1), date: new Date().toISOString() };
+    releves.push(pt); sauverReleves(); nomEl.value = ''; remEl.value = '';
+    ptMsg.textContent = `P${num} relevé : ${pt.nom}, ±${Math.round(acc)} m` + (n > 1 ? `, moyenne de ${n} mesures (écart ${fmtM(dispersion)}).` : st.src === 'gps' ? ', une seule mesure GPS reçue : précision non vérifiée.' : '.')
+      + (st.src !== 'gps' ? ' Attention : position simulée ou saisie, pas mesurée par le GPS.' : '');
+    tableReleves(); draw();
+  }
+  const DUREE = 10; // secondes de moyenne GPS
+  ptBtn.onclick = () => {
+    if (!st.pos) { ptMsg.textContent = 'Il faut d\'abord une position (GPS ou simulation).'; return; }
+    if (st.src !== 'gps') { enregistrer(corrected(), st.acc, 1, null); return; }
+    if (collecte) return;
+    collecte = []; ptBtn.disabled = true; let reste = DUREE;
+    if (dernierFix && Date.now() - dernierFix.recu < 3000) ajouterMesure(dernierFix);
+    // immobile, le téléphone n'envoie pas toujours de nouvelle position : on la redemande chaque seconde
+    let enAttente = false;
+    const demander = () => { if (enAttente) return; enAttente = true;
+      navigator.geolocation.getCurrentPosition((g) => { enAttente = false;
+        ajouterMesure({ p: toM([g.coords.longitude, g.coords.latitude]), acc: Math.max(1, g.coords.accuracy), t: g.timestamp }); },
+      () => { enAttente = false; }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 5000 }); };
+    demander();
+    ptMsg.textContent = `Mesure en cours, restez immobile… ${reste} s`;
+    const tic = setInterval(() => {
+      reste--; if (reste > 0) { demander(); ptMsg.textContent = `Mesure en cours, restez immobile… ${reste} s (${collecte.length} mesures)`; return; }
+      clearInterval(tic); const e = collecte; collecte = null; ptBtn.disabled = false;
+      if (!e.length && dernierFix && Date.now() - dernierFix.recu < 30000) e.push(dernierFix); // dernier recours : la dernière position reçue
+      if (!e.length) { ptMsg.textContent = 'Aucune mesure GPS reçue pendant 10 s : réessayez à découvert.'; return; }
+      // moyenne pondérée par 1/précision², puis dispersion (écart moyen à la moyenne)
+      let sw = 0, x = 0, y = 0; for (const m of e) { const w = 1 / (m.acc * m.acc); sw += w; x += m.p[0] * w; y += m.p[1] * w; }
+      x /= sw; y /= sw;
+      const disp = e.reduce((t, m) => t + Math.hypot(m.p[0] - x, m.p[1] - y), 0) / e.length;
+      const accMoy = Math.min(...e.map(m => m.acc));
+      enregistrer([x - st.offset[0], y - st.offset[1]], Math.max(accMoy, disp), e.length, disp);
+    }, 1000);
+  };
+  document.getElementById('ptClear').onclick = () => {
+    if (!releves.length || !confirm(`Effacer les ${releves.length} points relevés ? Exportez-les d'abord si vous voulez les garder.`)) return;
+    releves = []; sauverReleves(); ptMsg.textContent = ''; tableReleves(); draw(); };
+
+  // Lignes d'export : points relevés, puis angles cadastraux (optionnels)
+  function lignesExport() {
+    const L = releves.map(pt => ({ id: 'P' + pt.num, ...pt }));
+    if (document.getElementById('exAngles').checked) for (const c of corners) { const ll = toLL(c.v);
+      L.push({ id: 'ANG-' + c.label, nom: `Angle ${c.label} (cadastre)`, type: 'angle cadastral', remarque: 'sommet du plan cadastral, non mesuré sur le terrain',
+        lat: +ll[1].toFixed(8), lon: +ll[0].toFixed(8), precision: null, mesures: null, dispersion: null, source: 'cadastre IGN', recalage: null, dans_parcelle: null, distance_limite: 0, date: D.date }); }
+    return L;
+  }
+  const base = () => `releve_${D.idu}_${new Date().toISOString().slice(0, 10)}`;
+  const nb = (v, d) => v == null ? '' : v.toFixed(d).replace('.', ',');
+  const csvCell = (v) => { v = v == null ? '' : String(v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  function fichierCsv() {
+    const cols = ['matricule', 'nom', 'type', 'X_L93', 'Y_L93', 'X_CC46', 'Y_CC46', 'latitude', 'longitude', 'precision_m', 'nb_mesures', 'dispersion_m', 'source', 'recalage_m', 'dans_parcelle', 'distance_limite_m', 'date', 'remarque'];
+    const rows = lignesExport().map(r => { const a = PROJ.l93.fwd(r.lon, r.lat), b = PROJ.cc46.fwd(r.lon, r.lat);
+      return [r.id, r.nom, r.type, nb(a[0], 2), nb(a[1], 2), nb(b[0], 2), nb(b[1], 2), nb(r.lat, 8), nb(r.lon, 8), nb(r.precision, 1), r.mesures ?? '', nb(r.dispersion, 1),
+        r.source, nb(r.recalage, 1), r.dans_parcelle == null ? '' : r.dans_parcelle ? 'oui' : 'non', nb(r.distance_limite, 1), r.date, r.remarque].map(csvCell).join(';'); });
+    const entete = `# Parcelle ${nomParcelle}, ${D.commune} (${D.code_insee}), identifiant ${D.idu}. Relevé au GPS de téléphone, indicatif : ne remplace pas un bornage.`;
+    return new File(['﻿' + [entete, cols.join(';'), ...rows].join('\r\n')], base() + '.csv', { type: 'text/csv;charset=utf-8' });
+  }
+  function fichierGeo() {
+    const features = lignesExport().map(r => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [r.lon, r.lat] },
+      properties: { matricule: r.id, nom: r.nom, type: r.type, precision_m: r.precision, nb_mesures: r.mesures, dispersion_m: r.dispersion, source: r.source,
+        recalage_m: r.recalage, dans_parcelle: r.dans_parcelle, distance_limite_m: r.distance_limite, date: r.date, remarque: r.remarque } }));
+    features.push({ type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: cible.g }, properties: { matricule: D.idu, nom: `Parcelle ${nomParcelle}`, type: 'parcelle cadastrale', source: D.source, date: D.date } });
+    return new File([JSON.stringify({ type: 'FeatureCollection', name: base(), features }, null, 1)], base() + '.geojson', { type: 'application/geo+json' });
+  }
+  function fichierKml() {
+    const x = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const pm = lignesExport().map(r => `<Placemark><name>${x(r.id)} ${x(r.nom)}</name><description>${x(r.type)}${r.precision != null ? ', ±' + r.precision + ' m' : ''}${r.remarque ? ' – ' + x(r.remarque) : ''}</description><Point><coordinates>${r.lon},${r.lat},0</coordinates></Point></Placemark>`);
+    const contour = cible.g.map(poly => `<Placemark><name>Parcelle ${x(nomParcelle)}</name><Style><LineStyle><color>ff2c7a4f</color><width>3</width></LineStyle><PolyStyle><fill>0</fill></PolyStyle></Style><Polygon><outerBoundaryIs><LinearRing><coordinates>${poly[0].map(v => v[0] + ',' + v[1] + ',0').join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`);
+    return new File([`<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${x(base())}</name>${contour.join('')}${pm.join('')}</Document></kml>`], base() + '.kml', { type: 'application/vnd.google-earth.kml+xml' });
+  }
+  function telecharger(f) {
+    if (!releves.length && !document.getElementById('exAngles').checked) { ptMsg.textContent = 'Rien à exporter.'; return; }
+    const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 5000); ptMsg.textContent = `Fichier ${f.name} créé.`;
+  }
+  document.getElementById('exCsv').onclick = () => telecharger(fichierCsv());
+  document.getElementById('exGeo').onclick = () => telecharger(fichierGeo());
+  document.getElementById('exKml').onclick = () => telecharger(fichierKml());
+  // Partage (téléphone) : envoie les trois fichiers par mail, messagerie…
+  const exShare = document.getElementById('exShare');
+  try { exShare.hidden = !(navigator.canShare && navigator.canShare({ files: [fichierCsv()] })); } catch (e) {}
+  exShare.onclick = async () => {
+    try { await navigator.share({ title: `Relevé parcelle ${nomParcelle}`, text: `Points relevés sur la parcelle ${nomParcelle} à ${D.commune} (GPS de téléphone, indicatif).`, files: [fichierCsv(), fichierGeo(), fichierKml()] }); }
+    catch (e) { if (e.name !== 'AbortError') ptMsg.textContent = 'Partage impossible : utilisez les boutons d\'export.'; } };
+  tableReleves();
 
   // Position d'exemple : un point fourni par le fichier de données (ex. celui de la fiche cadastrale), sinon le centre
   if (D.exemple) {

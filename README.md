@@ -22,6 +22,8 @@ Parcelle par défaut : **0D 1300, Saint-Savinien (17)**, 2 828 m².
 - Sur le terrain, ouvrez la page **une première fois avec du réseau** : elle reste ensuite disponible hors ligne.
 - Boussole : le bouton « Activer la boussole » fait tourner les flèches de guidage selon la direction du téléphone (tenu à plat, haut de l'écran devant soi) et indique « droit devant », « à droite », etc. Sur iPhone, Safari demande une autorisation. La carte tourne aussi pour que le haut de l'écran soit la direction du téléphone ; le bouton « N » à droite de la carte remet le nord en haut.
 - Recalage : placez-vous sur un angle reconnaissable (borne, coin de clôture), choisissez-le, puis appuyez sur « Je suis ici ». Le décalage mesuré entre GPS et plan est retiré de toutes les positions suivantes et mémorisé sur le téléphone.
+- Points relevés : nommez le point (borne, piquet, clôture…) et appuyez sur « Relever ce point ». Avec le GPS, la position est moyennée pendant 10 s (restez immobile) ; le recalage est appliqué. Les points sont dessinés sur la carte (P1, P2…) et gardés dans le téléphone.
+- Export pour un géomètre : **CSV** (Lambert-93, CC46 et WGS84, séparateur point-virgule et virgule décimale pour Excel en français), **GeoJSON** (QGIS, avec le contour de la parcelle) et **KML** (Google Earth). Les angles cadastraux peuvent être ajoutés (`ANG-A`…), marqués comme non mesurés. Sur téléphone, « Partager… » envoie les trois fichiers par mail ou messagerie.
 
 Le GPS du téléphone ne fonctionne que si la page est servie en **https** (GitHub Pages par exemple), pas en ouvrant le fichier localement.
 

@@ -117,6 +117,10 @@ details summary { cursor: pointer; font-weight: 600; }
             <span id="bCorner" class="note">–</span></div>
         </div>
         <div class="guide"><span class="k">Fiabilité</span><span id="fiab" class="note">–</span></div>
+        <div class="row">
+          <button id="compBtn" aria-pressed="false">Activer la boussole</button>
+          <span id="compMsg" class="note">Les flèches indiquent le nord en haut.</span>
+        </div>
       </section>
 
       <section class="box">
@@ -299,11 +303,12 @@ function demarrer(D) {
     for (let x = Math.min(...xs); x <= Math.max(...xs); x += .5) for (let y = Math.min(...ys); y <= Math.max(...ys); y += .5)
       if (inside([x, y], ring)) m = Math.max(m, edge([x, y])[0]); return 2 * m; })();
   const cardinal = (deg) => ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'][Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+  const vers = (deg) => { const c = cardinal(deg); return /^[eo]/.test(c) ? `vers l'${c}` : `vers le ${c}`; };
   const bearing = (from, to) => ((Math.atan2(to[0] - from[0], to[1] - from[1]) * 180 / Math.PI) + 360) % 360;
   const fmtM = (d) => d < 10 ? d.toFixed(1).replace('.', ',') + ' m' : Math.round(d) + ' m';
 
   // --- état
-  const st = { pos: null, acc: 10, src: 'sim', offset: [0, 0], view: null, watch: null };
+  const st = { pos: null, acc: 10, src: 'sim', offset: [0, 0], view: null, watch: null, cap: null };
   try { const o = JSON.parse(localStorage.getItem(cleOffset) || 'null'); if (Array.isArray(o)) st.offset = o; } catch (e) {}
   const corrected = () => st.pos && [st.pos[0] - st.offset[0], st.pos[1] - st.offset[1]];
 
@@ -388,7 +393,17 @@ function demarrer(D) {
   addEventListener('resize', draw);
 
   // --- guidage
-  const arrowSvg = (deg) => `<svg class="arrow" viewBox="-10 -10 20 20" aria-hidden="true"><path d="M0 -8 L5 6 L0 3 L-5 6 Z" fill="currentColor" transform="rotate(${deg.toFixed(0)})"/></svg>`;
+  // Les flèches gardent leur direction absolue (data-b) ; avec la boussole, on les tourne du cap du téléphone.
+  const arrowSvg = (deg) => `<svg class="arrow" viewBox="-10 -10 20 20" aria-hidden="true" data-b="${deg.toFixed(1)}"><path d="M0 -8 L5 6 L0 3 L-5 6 Z" fill="currentColor"/></svg><span class="rel" data-b="${deg.toFixed(1)}"></span>`;
+  const relatif = (r) => { const a = Math.abs(r), cote = r > 0 ? 'droite' : 'gauche';
+    return a < 20 ? 'droit devant' : a < 60 ? `devant à ${cote}` : a < 120 ? `à ${cote}` : a < 160 ? `derrière à ${cote}` : 'derrière vous'; };
+  function orienter() {
+    const h = st.cap;
+    document.querySelectorAll('svg.arrow[data-b]').forEach((s) => {
+      s.firstChild.setAttribute('transform', `rotate(${((+s.dataset.b - (h ?? 0)) % 360).toFixed(0)})`); });
+    document.querySelectorAll('span.rel[data-b]').forEach((s) => {
+      s.textContent = h == null ? '' : ` ${relatif(((+s.dataset.b - h + 540) % 360) - 180)},`; });
+  }
   function update() {
     draw();
     const pill = document.getElementById('pill'), vt = document.getElementById('verdictTxt');
@@ -403,11 +418,12 @@ function demarrer(D) {
       : ins ? `Vous êtes dans la parcelle, à ${fmtM(d)} de la limite la plus proche.` : `Vous êtes hors de la parcelle, à ${fmtM(d)} de sa limite.`;
     const be = bearing(p, q);
     document.getElementById('dEdge').textContent = fmtM(d);
-    document.getElementById('bEdge').innerHTML = arrowSvg(be) + ` vers le ${cardinal(be)} (${Math.round(be)}°)`;
+    document.getElementById('bEdge').innerHTML = arrowSvg(be) + ` ${vers(be)} (${Math.round(be)}°)`;
     let bc = null; for (const c of corners) { const dd = Math.hypot(c.v[0] - p[0], c.v[1] - p[1]); if (!bc || dd < bc.d) bc = { c, d: dd }; }
     const bb = bearing(p, bc.c.v);
     document.getElementById('dCorner').textContent = fmtM(bc.d);
-    document.getElementById('bCorner').innerHTML = arrowSvg(bb) + ` angle ${bc.c.label}, vers le ${cardinal(bb)} (${Math.round(bb)}°)`;
+    document.getElementById('bCorner').innerHTML = arrowSvg(bb) + ` angle ${bc.c.label}, ${vers(bb)} (${Math.round(bb)}°)`;
+    orienter();
     const fiab = document.getElementById('fiab');
     const ratio = st.acc / (largeur / 2);
     fiab.textContent = `Largeur de la parcelle ≈ ${fmtM(largeur)} ; précision de la position ±${Math.round(st.acc)} m. `
@@ -416,6 +432,47 @@ function demarrer(D) {
         : 'Marge d\'erreur faible par rapport à la largeur.');
     showPos();
   }
+
+  // --- boussole
+  // iOS : webkitCompassHeading (après autorisation). Android/Chrome : deviceorientationabsolute, cap = 360 − alpha.
+  // On corrige de l'orientation de l'écran et on lisse (moyenne circulaire) pour éviter que la flèche tremble.
+  // La déclinaison magnétique (~1° ici) est négligeable devant la précision d'une boussole de téléphone.
+  const compBtn = document.getElementById('compBtn'), compMsg = document.getElementById('compMsg');
+  let compOn = false, compEvt = null, lisse = null, rafPending = false, compTimer = null;
+  const angleEcran = () => (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  function surOrientation(e) {
+    let h = null;
+    if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) h = e.webkitCompassHeading;
+    else if (e.absolute && e.alpha != null) h = 360 - e.alpha;
+    if (h == null) return;
+    clearTimeout(compTimer);
+    h = (h + angleEcran() + 360) % 360;
+    const r = h * Math.PI / 180, k = .25;
+    lisse = lisse ? [lisse[0] * (1 - k) + Math.sin(r) * k, lisse[1] * (1 - k) + Math.cos(r) * k] : [Math.sin(r), Math.cos(r)];
+    st.cap = (Math.atan2(lisse[0], lisse[1]) * 180 / Math.PI + 360) % 360;
+    if (!rafPending) { rafPending = true; requestAnimationFrame(() => { rafPending = false; orienter();
+      compMsg.textContent = `Téléphone tourné ${vers(st.cap)} (${Math.round(st.cap)}°). Tenez-le à plat, haut de l'écran devant vous.`; }); }
+  }
+  function arreterBoussole(msg) {
+    if (compEvt) removeEventListener(compEvt, surOrientation);
+    compOn = false; compEvt = null; lisse = null; st.cap = null; clearTimeout(compTimer);
+    compBtn.setAttribute('aria-pressed', 'false'); compBtn.textContent = 'Activer la boussole';
+    compMsg.textContent = msg || 'Les flèches indiquent le nord en haut.'; orienter();
+  }
+  compBtn.onclick = async () => {
+    if (compOn) { arreterBoussole(); return; }
+    const DOE = window.DeviceOrientationEvent;
+    if (!DOE) { compMsg.textContent = 'Ce navigateur ne donne pas accès à la boussole.'; return; }
+    if (typeof DOE.requestPermission === 'function') {
+      try { if (await DOE.requestPermission() !== 'granted') { compMsg.textContent = 'Accès à la boussole refusé.'; return; } }
+      catch (err) { compMsg.textContent = 'Accès à la boussole impossible (' + err.message + ').'; return; }
+    }
+    compEvt = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
+    addEventListener(compEvt, surOrientation);
+    compOn = true; compBtn.setAttribute('aria-pressed', 'true'); compBtn.textContent = 'Arrêter la boussole';
+    compMsg.textContent = 'Recherche du cap… Faites un 8 avec le téléphone si la boussole est mal calibrée.';
+    compTimer = setTimeout(() => { if (st.cap == null) arreterBoussole('Pas de boussole détectée sur cet appareil (ou page ouverte hors https).'); }, 4000);
+  };
 
   // --- GPS
   const gpsMsg = document.getElementById('gpsMsg');
@@ -460,7 +517,7 @@ function demarrer(D) {
   for (const c of corners) { const o = document.createElement('option'); o.value = c.label; o.textContent = 'Angle ' + c.label; cornerSel.appendChild(o); }
   const recalMsg = document.getElementById('recalMsg');
   const showRecal = () => { const [ox, oy] = st.offset; const d = Math.hypot(ox, oy);
-    recalMsg.textContent = d ? `Recalage actif : la position brute est décalée de ${fmtM(d)} vers le ${cardinal(bearing([0, 0], [ox, oy]))} ; ce décalage est retiré.` : 'Aucun recalage.'; };
+    recalMsg.textContent = d ? `Recalage actif : la position brute est décalée de ${fmtM(d)} ${vers(bearing([0, 0], [ox, oy]))} ; ce décalage est retiré.` : 'Aucun recalage.'; };
   document.getElementById('recal').onclick = () => {
     if (!st.pos) { recalMsg.textContent = 'Il faut d\'abord une position (GPS ou simulation).'; return; }
     const c = corners.find(c => c.label === cornerSel.value);
